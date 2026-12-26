@@ -1,0 +1,49 @@
+# rig-switch: a machine with two graphics cards. Copy it to ~/.config/rig-ui/rig-switch.toml
+# (or anywhere, with --config) and edit. No keys in here: key_file only names a file.
+# All options: the top of rig_switch.py.
+
+machine = "my-rig"
+
+# The addresses you open the page at, when that is not http://localhost:8093.
+# allowed_origins = ["http://192.0.2.10:8098"]
+
+min_hold_s = 600               # after a switch, the next one has to wait this many seconds
+boot_default_changes = true    # after a reboot, the model that was switched to last comes back
+ram_rule = true                # ask before images start next to a Strata model
+
+# Name = PCI bus. Yours: nvidia-smi --query-gpu=pci.bus_id,name --format=csv,noheader
+[gpus]
+big = "00000000:01:00.0"
+small = "00000000:04:00.0"
+
+# Two chat models on the same card: one at a time.
+[[models]]
+id = "qwen"                    # what the API and the page call it
+label = "Qwen (128K context)"
+engine = "llama.cpp"
+unit = "qwen"                  # the systemd unit, as in /etc/sudoers.d
+gpu = "big"
+port = 8090
+key_file = "~/.config/qwen-api-key"     # when the engine wants a key
+start_timeout = 300            # seconds it may take to load
+
+[[models]]
+id = "strata"
+label = "Strata (long context)"
+engine = "strata"
+unit = "strata"
+gpu = "big"
+port = 8094                    # the door that people use
+local_port = 8096              # the engine's own port behind it
+start_timeout = 600
+
+# Not a chat model: an image server on the other card.
+[[models]]
+id = "images"
+label = "Images"
+engine = "sd.cpp"
+unit = "sd-image"
+gpu = "small"
+port = 8091
+health_url = "http://127.0.0.1:8091/"
+is_chat = false

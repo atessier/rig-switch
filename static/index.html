@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Rig switch</title>
+<style>
+  :root {
+    --bg: #0e1013; --card: #171a1f; --line: #262a31; --text: #e7e9ec; --dim: #8b929c;
+    --ok: #3fb67a; --warn: #e0a43a; --bad: #e5534b; --accent: #4c8dff; --accent2: #9a6bff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 12px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  .muted { color: var(--dim); font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .title { font-weight: 600; font-size: 17px; }
+  .big { font-size: 26px; font-weight: 700; margin: 6px 0 2px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line); }
+  .ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+  .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+  .bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 10px; font-size: 14px; }
+  .facts span:nth-child(odd) { color: var(--dim); }
+  button { font: inherit; border: 0; border-radius: 12px; cursor: pointer; width: 100%;
+    padding: 16px; font-size: 18px; font-weight: 600; color: #fff; background: var(--accent); }
+
+  button.secondary { background: #2a2f37; }
+  button.small { width: auto; padding: 8px 14px; font-size: 14px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .btns { display: grid; gap: 10px; margin-top: 12px; }
+  a { color: var(--accent); }
+  a.chat { display: block; text-align: center; padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+    text-decoration: none; margin-top: 10px; }
+  .bar { height: 10px; border-radius: 6px; background: #262a31; overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; background: var(--ok); width: 0; transition: width .4s; }
+  .warnbox { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+  .warnbox li { margin: 4px 0; }
+  ul { margin: 6px 0 0; padding-left: 20px; }
+  pre { white-space: pre-wrap; word-break: break-word; font: 12.5px/1.45 ui-monospace, Menlo, monospace;
+    background: #0b0d10; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0 0;
+    max-height: 320px; overflow: auto; }
+  .hint { border-color: color-mix(in srgb, var(--accent2) 60%, transparent); }
+  input { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: #0b0d10; color: var(--text); margin: 8px 0; }
+  .hidden { display: none !important; }
+  dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 14px;
+    max-width: 92vw; width: 420px; padding: 16px; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Rig switch</h1>
+    <span id="updated" class="muted">…</span>
+  </header>
+
+  <section id="keycard" class="card hidden">
+    <div class="title">Key</div>
+    <div class="muted" id="keymsg">Paste the key: the content of the token file on the machine (<code>~/.config/rig-ui/token</code> unless it was moved). It is kept in this browser only.</div>
+    <input id="keyinput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="64 hex characters">
+    <button id="keysave">Save key</button>
+  </section>
+
+  <section id="modebanner" class="card warnbox hidden"></section>
+
+  <section id="warnings" class="card warnbox hidden">
+    <div class="title">Warnings</div>
+    <ul id="warnlist"></ul>
+  </section>
+
+  <section id="hint" class="card hint hidden">
+    <div class="title">Reload the Strata page before chatting</div>
+    <div class="muted">It only offers MCP tools (web search…) if they were there when it loaded.</div>
+    <a class="chat" id="hintlink" target="_blank" rel="noopener noreferrer">Open Strata chat (reload it)</a>
+  </section>
+
+  <div id="cards"></div>
+
+  <section class="card" id="job">
+    <div class="row"><span class="title">Progress</span><span id="jobstate" class="pill">idle</span></div>
+    <pre id="joblines" class="hidden"></pre>
+    <pre id="joblogs" class="hidden"></pre>
+  </section>
+
+  <section class="card">
+    <div class="row"><span class="title">RAM</span><span id="ramtxt" class="muted">…</span></div>
+    <div class="bar"><div id="rambar"></div></div>
+    <div class="muted" id="swaptxt" style="margin-top:6px"></div>
+    <div class="muted" id="ramrule" style="margin-top:4px"></div>
+  </section>
+
+  <div class="row" style="margin-top:8px">
+    <span class="muted">Polls every 5 s</span>
+    <button id="forget" class="small secondary">Forget key</button>
+  </div>
+</main>
+
+<dialog id="confirm">
+  <div class="title" id="cftitle">Switch anyway?</div>
+  <ul id="cflist"></ul>
+  <div class="btns" style="grid-template-columns:1fr 1fr">
+    <button id="cfno" class="secondary">Cancel</button>
+    <button id="cfyes">Switch anyway</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const KEY = "rig-switch-key";
+const host = location.hostname;
+let last = null, pollTimer = null, jobTimer = null, hintFor = null;
+
+
+function getKey() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }
+function setKey(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} }
+
+async function api(path, body) {
+  const opt = { method: body ? "POST" : "GET", headers: { "Authorization": "Bearer " + getKey() }, cache: "no-store" };
+  if (body) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  let data = {};
+  try { data = await r.json(); } catch {}
+  if (r.status === 401) { showKey("That key was not accepted."); throw new Error("401"); }
+  return { status: r.status, data };
+}
+
+function showKey(msg) {
+  $("keycard").classList.remove("hidden");
+  if (msg) $("keymsg").textContent = msg;
+}
+
+function text(el, s) { el.textContent = s; }
+function pill(el, label, cls) { el.textContent = label; el.className = "pill " + (cls || ""); }
+function facts(el, pairs) {
+  el.replaceChildren();
+  for (const [k, v] of pairs) {
+    const a = document.createElement("span"); a.textContent = k;
+    const b = document.createElement("span"); b.textContent = v;
+    el.append(a, b);
+  }
+}
+function gpuFacts(g) {
+  if (!g || g.error) return [["GPU", g ? g.error : "?"]];
+  return [["VRAM", `${(g.mem_used_mb/1024).toFixed(1)} / ${(g.mem_total_mb/1024).toFixed(1)} GB`],
+          ["Temp · power", `${g.temp_c ?? "?"} °C · ${g.power_w ?? "?"} W`]];
+}
+function healthPill(el, it) {
+  if (it.active !== "active") pill(el, it.active, it.active === "failed" ? "bad" : "");
+  else if (it.healthy) pill(el, "healthy", "ok");
+  else pill(el, "loading / " + it.health, "warn");
+}
+
+function make(tag, cls, s) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (s !== undefined) e.textContent = s;
+  return e;
+}
+const isUp = (it) => ["active", "activating", "deactivating"].includes(it.active);
+
+// The cards of [gpus], then those that only a model names.
+function cardNames(s) {
+  return [...new Set([...Object.keys(s.gpus), ...Object.values(s.items).map((it) => it.gpu)])];
+}
+
+// One graphics card: its chat models, of which one runs at a time, and its image servers.
+function card(s, name, running) {
+  const mine = Object.entries(s.items).filter(([, it]) => it.gpu === name);
+  const chats = mine.filter(([, it]) => it.is_chat), others = mine.filter(([, it]) => !it.is_chat);
+  const box = make("section", "card"), g = s.gpus[name];
+
+  const top = make("div", "row"), health = make("span", "pill");
+  top.append(make("span", "title", g && g.name ? `${name} · ${g.name}` : name), health);
+  box.append(top);
+
+  const up = chats.filter(([, it]) => isUp(it));
+  if (chats.length) {
+    box.append(make("div", "big", up.length > 1 ? "two at once (!)" : up.length ? up[0][1].label : "nothing"));
+    const boot = chats.filter(([, it]) => it.at_boot).map(([, it]) => it.label);
+    box.append(make("div", "muted", "Starts at boot: " + (boot.join(" + ") || "nothing")));
+    if (up.length > 1) pill(health, "conflict", "bad");
+    else if (up.length) healthPill(health, up[0][1]);
+    else pill(health, "off");
+  } else if (others.length) healthPill(health, others[0][1]);
+  else health.remove();
+
+  for (const [, it] of others) {
+    box.append(make("div", "big", `${it.label}: ${it.active === "active" ? "on" : "off"}`));
+    box.append(make("div", "muted", "Starts at boot: " + (it.at_boot ? "yes" : "no")));
+  }
+  const f = make("div", "facts");
+  if (g) facts(f, gpuFacts(g));
+  box.append(f);
+
+  const btns = make("div", "btns");
+  for (const [id, it] of chats) {
+    if (up.length === 1 && up[0][0] === id) continue;
+    const b = make("button", it.uncensored ? "secondary" : "", running ? "Switching…" : "Switch to " + it.label);
+    b.disabled = running || it.state === "missing";
+    b.onclick = () => act("/api/switch", { to: id, force: false }, "Switch anyway");
+    btns.append(b);
+  }
+  // /api/images turns the first model that is not a chat model on and off
+  const first = Object.keys(s.items).find((id) => !s.items[id].is_chat);
+  for (const [id, it] of others) {
+    if (id !== first) continue;
+    const on = isUp(it), b = make("button", "secondary", `Turn ${it.label} ${on ? "off" : "on"}`);
+    b.disabled = running || it.state === "missing";
+    b.onclick = () => act("/api/images", { on: !on, force: false }, "Start anyway");
+    btns.append(b);
+  }
+  if (btns.children.length) box.append(btns);
+
+  if (up.length === 1 && up[0][1].active === "active") {
+    const it = up[0][1], a = make("a", "chat", `Open ${it.label}  ·  :${it.port}`);
+    a.href = `http://${host}:${it.port}/`; a.target = "_blank"; a.rel = "noopener noreferrer";
+    box.append(a);
+  }
+  return box;
+}
+
+function render(s) {
+  last = s;
+  text($("updated"), new Date(s.time * 1000).toLocaleTimeString());
+
+  const banner = $("modebanner");
+  if (s.mock || s.dry_run) {
+    banner.textContent = s.mock ? "MOCK mode: nothing real is switched." : "DRY-RUN mode: switches are printed, not run.";
+    banner.classList.remove("hidden");
+  } else banner.classList.add("hidden");
+
+  const running = s.job && s.job.state === "running";
+  $("cards").replaceChildren(...cardNames(s).map((g) => card(s, g, running)));
+
+  const r = s.ram || {};
+  if (r.total_mb) {
+    const used = r.total_mb - r.available_mb, pct = Math.round(100 * used / r.total_mb);
+    text($("ramtxt"), `${(r.available_mb/1024).toFixed(1)} GB free of ${(r.total_mb/1024).toFixed(1)} GB`);
+    const bar = $("rambar"); bar.style.width = pct + "%";
+    bar.style.background = r.available_mb < 4096 ? "var(--bad)" : r.available_mb < 8192 ? "var(--warn)" : "var(--ok)";
+    text($("swaptxt"), `Swap used: ${(r.swap_used_mb/1024).toFixed(1)} GB of ${(r.swap_total_mb/1024).toFixed(1)} GB`);
+  }
+  text($("ramrule"), s.ram_rule ? "RAM rule on: asks before images run next to Strata." : "RAM rule off (ram_rule = false).");
+
+  const wl = $("warnlist"); wl.replaceChildren();
+  for (const w of s.warnings) { const li = document.createElement("li"); li.textContent = w; wl.append(li); }
+  $("warnings").classList.toggle("hidden", !s.warnings.length);
+
+  renderJob(s.job);
+}
+
+function renderJob(job) {
+  const lines = $("joblines"), logs = $("joblogs");
+  if (!job) { pill($("jobstate"), "idle"); lines.classList.add("hidden"); logs.classList.add("hidden"); return; }
+  const label = job.kind === "switch" ? `to ${job.target}` : `images ${job.target}`;
+  pill($("jobstate"), `${label}: ${job.state}`, job.state === "ok" ? "ok" : job.state === "failed" ? "bad" : "warn");
+  lines.textContent = job.lines.join("\n"); lines.classList.remove("hidden");
+  lines.scrollTop = lines.scrollHeight;
+  if (job.logs && job.logs.length) { logs.textContent = job.logs.join("\n"); logs.classList.remove("hidden"); }
+  else logs.classList.add("hidden");
+  const it = last && last.items[job.target];
+  const showHint = job.state === "ok" && job.hint === "strata_reload" && it && it.active === "active";
+  if (it) $("hintlink").href = `http://${host}:${it.port}/`;
+  $("hint").classList.toggle("hidden", !showHint);
+  if (job.state === "running") watchJob(); else stopJobWatch();
+}
+
+async function poll() {
+  if (!getKey()) { showKey(); return; }
+  try {
+    const { status, data } = await api("/api/status");
+    if (status === 200) { $("keycard").classList.add("hidden"); render(data); }
+    else text($("updated"), "error " + status);
+  } catch (e) { if (e.message !== "401") text($("updated"), "offline"); }
+}
+
+function watchJob() {
+  if (jobTimer) return;
+  jobTimer = setInterval(async () => {
+    try {
+      const { status, data } = await api("/api/job");
+      if (status === 200) { renderJob(data.job); if (!data.job || data.job.state !== "running") poll(); }
+    } catch {}
+  }, 1500);
+}
+function stopJobWatch() { if (jobTimer) { clearInterval(jobTimer); jobTimer = null; } }
+
+function confirmDialog(title, warnings, yesLabel) {
+  return new Promise((resolve) => {
+    text($("cftitle"), title);
+    const ul = $("cflist"); ul.replaceChildren();
+    for (const w of warnings || []) { const li = document.createElement("li"); li.textContent = w; ul.append(li); }
+    text($("cfyes"), yesLabel);
+    const d = $("confirm");
+    const done = (v) => { d.close(); $("cfyes").onclick = $("cfno").onclick = null; resolve(v); };
+    $("cfyes").onclick = () => done(true);
+    $("cfno").onclick = () => done(false);
+    d.showModal();
+  });
+}
+
+async function act(path, body, yesLabel) {
+  try {
+    let { status, data } = await api(path, body);
+    if (status === 409 && data.error === "confirm") {
+      if (!(await confirmDialog(data.message || "Go on anyway?", data.warnings, yesLabel))) return;
+      ({ status, data } = await api(path, { ...body, force: true }));
+    }
+    if (status === 202) { renderJob(data.job); watchJob(); }
+    else if (status === 409 && data.error === "job_running") renderJob(data.job);
+    else if (status === 200) poll();
+    else alert(data.message || data.error || ("error " + status));
+  } catch (e) { if (e.message !== "401") alert("No answer from rig-switch."); }
+}
+
+$("keysave").onclick = () => {
+  const v = $("keyinput").value.trim();
+  if (!v) return;
+  setKey(v); $("keyinput").value = ""; text($("keymsg"), "Checking…"); poll();
+};
+$("forget").onclick = () => { setKey(""); location.reload(); };
+
+poll();
+pollTimer = setInterval(poll, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+</script>
+</body>
+</html>

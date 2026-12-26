@@ -1,0 +1,7 @@
+# Never commit tokens.
+test-token
+*.local.toml
+__pycache__/
+*.pyc
+*.bak-*
+.private-strings*

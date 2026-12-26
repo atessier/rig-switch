@@ -1,0 +1,22 @@
+[Unit]
+Description=rig-switch: switch the models on this machine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The user of INSTALL.md: the one in the sudoers rule, who can read the token file.
+User=YOUR_USER
+ExecStart=/usr/bin/python3 /opt/rig-switch/rig_switch.py --config /opt/rig-switch/rig-switch.toml --token-file /opt/rig-switch/token
+Restart=on-failure
+RestartSec=5
+# Also sets $STATE_DIRECTORY: min_hold_s survives a restart.
+StateDirectory=rig-switch
+ProtectHome=read-only
+ProtectSystem=full
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+# NoNewPrivileges stays unset: a switch runs `sudo -n systemctl ...`.
+
+[Install]
+WantedBy=multi-user.target
