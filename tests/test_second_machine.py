@@ -48,13 +48,13 @@ gpu = "all"
 port = 8080
 
 [[models]]
-id = "llama-uncensored"
-label = "Qwen4 uncensored v6"
+id = "llama-restricted"
+label = "Qwen4 restricted v6"
 engine = "llama.cpp"
-unit = "llama-uncensored"
+unit = "llama-restricted"
 gpu = "all"
 port = 8080
-uncensored = true
+restricted = true
 family = "qwen4-unc-v6"
 """
 
@@ -117,7 +117,7 @@ class ConfigTests(unittest.TestCase):
     def test_family_is_optional(self):
         cfg = self.cfg(SECOND)
         by_id = {m["id"]: m for m in cfg["models"]}
-        self.assertEqual(by_id["llama-uncensored"]["family"], "qwen4-unc-v6")
+        self.assertEqual(by_id["llama-restricted"]["family"], "qwen4-unc-v6")
         self.assertIsNone(by_id["llama-qwen4"]["family"])
 
 
@@ -179,9 +179,9 @@ class StatusTests(unittest.TestCase):
         self.assertFalse(cat["boot_default_changes"])
         self.assertEqual(cat["gpus"], {"all": "00000000:65:00.0"})
         by_id = {m["id"]: m for m in cat["models"]}
-        self.assertEqual(by_id["llama-uncensored"]["family"], "qwen4-unc-v6")
+        self.assertEqual(by_id["llama-restricted"]["family"], "qwen4-unc-v6")
         self.assertIsNone(by_id["llama-qwen4"]["family"])
-        self.assertTrue(by_id["llama-uncensored"]["uncensored"])
+        self.assertTrue(by_id["llama-restricted"]["restricted"])
 
 
 class BootModeTests(unittest.TestCase):
@@ -199,7 +199,7 @@ class BootModeTests(unittest.TestCase):
 
     def test_switch_never_enables_or_disables(self):
         ctl = self.controller()
-        for to in ("llama-qwen4", "llama-uncensored", "llama-qwen4"):
+        for to in ("llama-qwen4", "llama-restricted", "llama-qwen4"):
             job = ctl.switch(to, wait=True, keep_default=False, hold_exempt=True)
             self.assertEqual(job["state"], "ok", job["lines"])
         calls = [a for a, _ in ctl.sys.calls]
@@ -210,7 +210,7 @@ class BootModeTests(unittest.TestCase):
 
     def test_keep_default_is_reported_in_the_job(self):
         ctl = self.controller()
-        job = ctl.switch("llama-uncensored", wait=True)
+        job = ctl.switch("llama-restricted", wait=True)
         text = "\n".join(job["lines"])
         self.assertIn("mode: keep_default", text)
         self.assertNotIn("mode: normal", text)
@@ -218,7 +218,7 @@ class BootModeTests(unittest.TestCase):
     def test_normal_mode_still_changes_boot_defaults(self):
         ctl = self.controller(SECOND.replace("boot_default_changes = false",
                                                "boot_default_changes = true"))
-        ctl.switch("llama-uncensored", wait=True)
+        ctl.switch("llama-restricted", wait=True)
         calls = [a for a, _ in ctl.sys.calls]
         self.assertIn("enable", calls)
         self.assertIn("disable", calls)
@@ -227,8 +227,8 @@ class BootModeTests(unittest.TestCase):
         ctl = self.controller()
         ctl.switch("llama-qwen4", wait=True, hold_exempt=True)
         self.assertEqual(ctl.sys.unit_state("llama-qwen4")[0], "active")
-        ctl.switch("llama-uncensored", wait=True, hold_exempt=True)
-        self.assertEqual(ctl.sys.unit_state("llama-uncensored")[0], "active")
+        ctl.switch("llama-restricted", wait=True, hold_exempt=True)
+        self.assertEqual(ctl.sys.unit_state("llama-restricted")[0], "active")
         self.assertEqual(ctl.sys.unit_state("llama-qwen4")[0], "inactive")  # mutually exclusive
         self.assertNotIn("enable", [a for a, _ in ctl.sys.calls])
 
@@ -260,8 +260,8 @@ class AlreadyUpTests(unittest.TestCase):
     def test_active_but_not_answering_yet_is_starting(self):
         ctl, sysm = self.controller()
         sysm.start_delay = 999.0                    # the engine is still loading
-        sysm.units["llama-uncensored"] = ["active", "disabled", rig_switch.time.monotonic()]
-        res = ctl.switch("llama-uncensored", wait=True)
+        sysm.units["llama-restricted"] = ["active", "disabled", rig_switch.time.monotonic()]
+        res = ctl.switch("llama-restricted", wait=True)
         self.assertEqual(res["state"], "starting")
         self.assertEqual(sysm.calls, [])
         self.assertIsNone(ctl.job)
@@ -347,8 +347,8 @@ class HttpAlreadyUpTests(unittest.TestCase):
 
     def test_starting_answers_200_with_a_state(self):
         self.mock.start_delay = 999.0
-        self.mock.units["llama-uncensored"] = ["active", "disabled", rig_switch.time.monotonic()]
-        code, body = self._req("POST", "/api/switch", {"to": "llama-uncensored"}, token=self.TOKEN)
+        self.mock.units["llama-restricted"] = ["active", "disabled", rig_switch.time.monotonic()]
+        code, body = self._req("POST", "/api/switch", {"to": "llama-restricted"}, token=self.TOKEN)
         self.assertEqual(code, 200)
         self.assertEqual(body["state"], "starting")
 

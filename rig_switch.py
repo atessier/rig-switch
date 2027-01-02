@@ -17,7 +17,9 @@ Standard library only. The only privileged calls are
     rig_switch.py --dry-run --images on|off [--force]
 
 Config (TOML; ~/.config/rig-ui/rig-switch.toml or --config), read again at every use.
-examples/two-cards.toml is a commented one:
+examples/two-cards.toml is a commented one. With a setting that is not listed here it does not
+start, and names it. One that appears in the file later is a warning, and a model that has one
+counts as restricted until it is gone:
 
     machine             the machine's name, for the API
     bind                the interface to listen on (default 127.0.0.1); read at start
@@ -38,7 +40,7 @@ examples/two-cards.toml is a commented one:
                         a model works too, without readings
     [[models]]          id, unit, engine (llama.cpp, strata, sd.cpp), and optional: label,
                         gpu (default: the first card), port, local_port, health_url,
-                        busy_url, key_file, log_file, start_timeout, is_chat, uncensored,
+                        busy_url, key_file, log_file, start_timeout, is_chat, restricted,
                         family, vision
 
 Chat models with the same gpu exclude each other: switching to one stops the others first.
@@ -97,18 +99,24 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 DEFAULT_GPU = "gpu0"    # the card of a model that names none, in a config without [gpus]
 
-# The machine of --mock when its config lists no models.
+# The machine of --mock: its name when the config gives none, and the rest when it lists no models.
+DEMO_MACHINE = "main-rig"
 DEMO_GPUS = {"gpu0": "00000000:01:00.0", "gpu1": "00000000:04:00.0"}
 DEMO_MODELS = (
-    {"id": "qwen", "label": "Qwen (llama.cpp)", "engine": "llama.cpp", "unit": "qwen",
+    {"id": "qwen", "label": "Chat model A", "engine": "llama.cpp", "unit": "qwen",
      "gpu": "gpu0", "port": 8090},
-    {"id": "strata", "label": "Strata", "engine": "strata", "unit": "strata",
+    {"id": "strata", "label": "Chat model B", "engine": "strata", "unit": "strata",
      "gpu": "gpu0", "port": 8094, "local_port": 8096, "start_timeout": 600},
-    {"id": "unc", "label": "Qwen uncensored", "engine": "llama.cpp", "unit": "qwen-unc",
-     "gpu": "gpu0", "port": 8090, "uncensored": True},
+    {"id": "unc", "label": "Chat model C restricted", "engine": "llama.cpp", "unit": "qwen-unc",
+     "gpu": "gpu0", "port": 8090, "restricted": True},
     {"id": "images", "label": "Image server", "engine": "sd.cpp", "unit": "sd-image",
      "gpu": "gpu1", "port": 8091, "health_url": "http://127.0.0.1:8091/", "is_chat": False},
 )
+
+SETTINGS = frozenset(("machine", "bind", "allowed_origins", "min_hold_s", "boot_default_changes", "ram_rule",
+                      "strata_stops_sd_image", "gpus", "models"))
+MODEL_SETTINGS = frozenset(("id", "unit", "engine", "label", "gpu", "port", "local_port", "health_url", "busy_url",
+                            "key_file", "log_file", "start_timeout", "is_chat", "restricted", "family", "vision"))
 
 _SECRETISH = re.compile(r"(?i)(bearer\s+|api[-_ ]?key[\"'=: ]+|x-api-key[\"': ]+)\S+")
 
@@ -172,7 +180,8 @@ def _normalize_model(raw, warnings: list, default_gpu: str = DEFAULT_GPU) -> dic
         "key_file": key_file,
         "log_file": log_file,
         "start_timeout": timeout,
-        "uncensored": bool(raw.get("uncensored", False)),
+        # A setting that is not known may be this one by another name: then it is taken as set.
+        "restricted": bool(raw.get("restricted", False)) or not (MODEL_SETTINGS | SETTINGS).issuperset(raw),
         "is_chat": bool(raw.get("is_chat", True)),
         # Optional free-form family ("my-family"): a gateway can offer a
         # family instead of a model and pick any running member of it.
@@ -197,7 +206,7 @@ def load_config(path: Path) -> dict:
     cfg = {"ram_rule": True, "strata_stops_sd_image": False, "min_hold_s": 600,
            "machine": socket.gethostname() or "rig", "bind": BIND_HOST,
            "boot_default_changes": True, "allowed_origins": frozenset(LOCAL_ORIGINS),
-           "gpus": {}, "models": []}
+           "gpus": {}, "models": [], "unknown_settings": []}
     try:
         with open(path, "rb") as f:
             data = tomllib.load(f)
@@ -208,6 +217,13 @@ def load_config(path: Path) -> dict:
         # Only the parser's message, never the file contents.
         cfg["config_error"] = str(e)
         return cfg
+    unknown, misplaced = [str(k) for k in data if k not in SETTINGS], []
+    for n, raw in enumerate(data["models"] if isinstance(data.get("models"), list) else [], 1):
+        if isinstance(raw, dict):
+            for k in raw:
+                if k not in MODEL_SETTINGS:     # one of the machine's, written below a [[models]], is no other name of one
+                    (misplaced if k in SETTINGS else unknown).append(f"{k} (in [[models]] {raw.get('id') or n})")
+    cfg["unknown_settings"] = unknown       # main() does not start with one
     for key in ("ram_rule", "strata_stops_sd_image"):
         if isinstance(data.get(key), bool):
             cfg[key] = data[key]
@@ -217,7 +233,9 @@ def load_config(path: Path) -> dict:
     machine = data.get("machine")
     if isinstance(machine, str) and machine.strip():
         cfg["machine"] = machine.strip()
-    warnings: list = []
+        cfg["machine_named"] = True
+    warnings: list = [f"unknown setting: {u}" for u in unknown]
+    warnings += [f"ignored: {u} belongs above the first table" for u in misplaced]
     # Which interface to listen on. A rig-switch on a second machine binds
     # 0.0.0.0 and lets the firewall decide who may reach it (deploy/INSTALL.md).
     bind = data.get("bind")
@@ -677,6 +695,8 @@ class Controller:
     def _cfg(self) -> dict:
         """Fresh config; the mock fills in its demo machine and learns the catalogue."""
         cfg = load_config(self.config_path)
+        if self.sys.mock and not cfg.get("machine_named"):
+            cfg["machine"] = DEMO_MACHINE       # not this computer's own name
         if not cfg["models"] and self.sys.demo_models:
             cfg["gpus"] = cfg["gpus"] or dict(self.sys.demo_gpus)
             cfg["models"] = [_normalize_model(m, []) for m in self.sys.demo_models]
@@ -728,7 +748,7 @@ class Controller:
                            "gpu": m["gpu"], "port": m["port"], "local_port": m.get("local_port"),
                            "start_timeout": m.get("start_timeout"),
                            "is_chat": bool(m.get("is_chat", True)),
-                           "uncensored": bool(m.get("uncensored", False)), "state": state,
+                           "restricted": bool(m.get("restricted", False)), "state": state,
                            "family": m.get("family"), "vision": bool(m.get("vision", False))})
         out = {"machine": cfg["machine"],
                "engines": sorted({m["engine"] for m in cfg["models"]}),
@@ -775,7 +795,7 @@ class Controller:
             ok, detail = health[n].result()
             items[n] = {"unit": m["unit"], "state": self._state(m, active, ok), "label": m["label"], "engine": m["engine"],
                         "is_chat": bool(m.get("is_chat", True)),
-                        "uncensored": bool(m.get("uncensored", False)), "gpu": m["gpu"], "port": m["port"], "active": active,
+                        "restricted": bool(m.get("restricted", False)), "gpu": m["gpu"], "port": m["port"], "active": active,
                         "enabled": enabled, "at_boot": enabled == "enabled", "healthy": ok, "health": detail}
 
         busy = {}
@@ -1227,6 +1247,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.keep_default and not a.switch:
         ap.error("--keep-default only applies to --switch")
+
+    if unknown := load_config(a.config)["unknown_settings"]:
+        print(f"rig-switch: {a.config}: unknown setting: {', '.join(unknown)}. Nothing was started.", file=sys.stderr)
+        return 2
 
     system = MockSystem() if a.mock else System(dry_run=a.dry_run)
     ctl = Controller(system, a.config)

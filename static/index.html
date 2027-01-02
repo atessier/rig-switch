@@ -204,7 +204,7 @@ function card(s, name, running) {
   const btns = make("div", "btns");
   for (const [id, it] of chats) {
     if (up.length === 1 && up[0][0] === id) continue;
-    const b = make("button", it.uncensored ? "secondary" : "", running ? "Switching…" : "Switch to " + it.label);
+    const b = make("button", it.restricted ? "secondary" : "", running ? "Switching…" : "Switch to " + it.label);
     b.disabled = running || it.state === "missing";
     b.onclick = () => act("/api/switch", { to: id, force: false }, "Switch anyway");
     btns.append(b);

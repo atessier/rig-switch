@@ -49,7 +49,8 @@ sudo systemctl enable --now rig-switch
 journalctl -u rig-switch -n 20 --no-pager
 ```
 
-The log names anything in the config that it could not use.
+The log names anything in the config that it could not use. With a setting that it does not know, it does
+not start, and the log says which one.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8093/api/catalog     # 401: it wants the key
